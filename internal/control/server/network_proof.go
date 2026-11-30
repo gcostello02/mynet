@@ -29,7 +29,8 @@ func (s *Server) handleNetworkProof(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "network not initialized")
 		return
 	}
-	if s.coordinatorIdentity == nil || len(s.coordinatorIdentity.PrivateKey) == 0 {
+	ident := s.coordinatorIdentity.Load()
+	if ident == nil || len(ident.PrivateKey) == 0 {
 		httpError(w, http.StatusServiceUnavailable, "coordinator identity unavailable")
 		return
 	}
@@ -54,7 +55,7 @@ func (s *Server) handleNetworkProof(w http.ResponseWriter, r *http.Request) {
 	} else {
 		msg = CanonicalCoordinatorProofMessage(s.store.NetworkID(), meta.CoordinatorFingerprint, req.Timestamp)
 	}
-	sig := ed25519.Sign(s.coordinatorIdentity.PrivateKey, msg)
+	sig := ed25519.Sign(ident.PrivateKey, msg)
 	writeJSON(w, http.StatusOK, networkProofResponse{
 		NetworkID:              s.store.NetworkID(),
 		CoordinatorFingerprint: meta.CoordinatorFingerprint,

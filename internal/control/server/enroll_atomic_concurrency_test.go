@@ -92,7 +92,7 @@ func TestInvitationAtomicEnrollConcurrentDBConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srv2.coordinatorIdentity.Fingerprint != fp {
+	if srv2.coordinatorIdentity.Load().Fingerprint != fp {
 		t.Fatal("fingerprint mismatch")
 	}
 }

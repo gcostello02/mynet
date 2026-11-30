@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -95,9 +96,8 @@ func (s *Server) handleAdminSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.consumeBootstrapCapability()
-	s.store.admins[admin.ID] = admin
-	s.store.adminByUser[admin.Username] = admin.ID
-	s.coordinatorIdentity = id
+	s.store.addAdmin(admin)
+	s.coordinatorIdentity.Store(id)
 	writeJSON(w, http.StatusCreated, map[string]string{
 		"coordinator_fingerprint": id.Fingerprint,
 		"admin_id":                admin.ID,
@@ -110,13 +110,15 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	adminID, ok := s.store.adminByUser[req.Username]
+	admin, ok := s.store.adminByUsername(req.Username)
 	if !ok {
+		// Spend the same Argon2 work as a real check so response timing
+		// does not reveal whether the username exists.
+		verifyAdminPassword(req.Password, dummyAdminPasswordHash)
 		httpError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	admin := s.store.admins[adminID]
-	if admin == nil || !verifyAdminPassword(req.Password, admin.PasswordHash) {
+	if !verifyAdminPassword(req.Password, admin.PasswordHash) {
 		httpError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
@@ -156,8 +158,8 @@ func (s *Server) handleAdminPasswordChange(w http.ResponseWriter, r *http.Reques
 		httpError(w, http.StatusBadRequest, "password requirements not met")
 		return
 	}
-	admin := s.store.admins[sess.AdminID]
-	if admin == nil {
+	admin, ok := s.store.adminByID(sess.AdminID)
+	if !ok {
 		httpError(w, http.StatusUnauthorized, "admin authentication required")
 		return
 	}
@@ -176,7 +178,7 @@ func (s *Server) handleAdminPasswordChange(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	admin.PasswordHash = newHash
+	s.store.setAdminPasswordHash(admin.ID, newHash)
 	s.store.adminSessions.deleteAll()
 	s.clearAdminSessionCookies(w)
 	w.WriteHeader(http.StatusNoContent)
@@ -193,8 +195,7 @@ func (s *Server) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.adminSessions.delete(sess.ID)
-	http.SetCookie(w, &http.Cookie{Name: adminCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.cfg.SecureCookies, SameSite: http.SameSiteStrictMode})
-	http.SetCookie(w, &http.Cookie{Name: adminCSRFCookie, Value: "", Path: "/", MaxAge: -1, SameSite: http.SameSiteStrictMode})
+	s.clearAdminSessionCookies(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -406,10 +407,10 @@ func (s *Server) adminCSRFValid(r *http.Request, sess *AdminSession) bool {
 		return true
 	}
 	header := r.Header.Get(adminCSRFHeader)
-	if header == "" || header != sess.CSRFToken {
+	if header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(sess.CSRFToken)) != 1 {
 		return false
 	}
-	if c, err := r.Cookie(adminCSRFCookie); err != nil || c.Value != sess.CSRFToken {
+	if c, err := r.Cookie(adminCSRFCookie); err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(sess.CSRFToken)) != 1 {
 		return false
 	}
 	return true

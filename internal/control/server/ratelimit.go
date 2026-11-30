@@ -53,7 +53,14 @@ func (s *Server) rateLimitMiddleware(bucket *ipLimiter, next http.Handler) http.
 	})
 }
 
+// isLoopback reports whether the request came from this host directly. A
+// request carrying reverse-proxy headers is not trusted as local even when the
+// proxy itself connects over loopback (e.g. nginx on the same host), since the
+// real client may be anywhere.
 func isLoopback(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-Ip") != "" {
+		return false
+	}
 	ip := clientIP(r)
 	return ip == "127.0.0.1" || ip == "::1" || ip == "localhost"
 }

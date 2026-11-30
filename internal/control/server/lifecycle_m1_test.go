@@ -38,7 +38,7 @@ func TestCoordinatorLifecycleRestart(t *testing.T) {
 	var invResp map[string]string
 	_ = json.NewDecoder(invRec.Body).Decode(&invResp)
 	token := invResp["enrollment_token"]
-	fp1 := srv1.coordinatorIdentity.Fingerprint
+	fp1 := srv1.coordinatorIdentity.Load().Fingerprint
 
 	srv2, err := New(Config{
 		ListenAddr:   ":0",
@@ -48,7 +48,7 @@ func TestCoordinatorLifecycleRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srv2.coordinatorIdentity.Fingerprint != fp1 || fp1 != fp {
+	if srv2.coordinatorIdentity.Load().Fingerprint != fp1 || fp1 != fp {
 		t.Fatalf("fingerprint changed across restart")
 	}
 	_ = adminLogin(t, srv2)

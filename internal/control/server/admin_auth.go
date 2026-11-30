@@ -26,6 +26,11 @@ const (
 	argonKeyLen      = 32
 )
 
+// dummyAdminPasswordHash is a well-formed hash that matches no password. Login
+// verifies against it for unknown usernames so timing does not leak which
+// usernames exist.
+const dummyAdminPasswordHash = "argon2id$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 type AdminRecord struct {
 	ID           string
 	Username     string
@@ -36,7 +41,7 @@ type AdminRecord struct {
 type AdminSession struct {
 	ID        string
 	AdminID   string
-	CSRFToken string // plaintext for cookie; hash stored in DB
+	CSRFToken string // also sent to the browser as the CSRF cookie
 	ExpiresAt time.Time
 }
 
@@ -124,7 +129,14 @@ func (t *adminSessionTable) create(adminID string) (*AdminSession, error) {
 		CSRFToken: csrf,
 		ExpiresAt: time.Now().UTC().Add(adminSessionTTL),
 	}
+	now := time.Now().UTC()
 	t.mu.Lock()
+	// Drop expired sessions so the table does not grow without bound.
+	for id, old := range t.sessions {
+		if now.After(old.ExpiresAt) {
+			delete(t.sessions, id)
+		}
+	}
 	t.sessions[sid] = sess
 	t.mu.Unlock()
 	return sess, nil

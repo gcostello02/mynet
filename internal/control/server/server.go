@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gcostello02/mynet/internal/control"
@@ -50,7 +51,7 @@ type Server struct {
 	log                 *slog.Logger
 	enrollRL            *ipLimiter
 	loginRL             *ipLimiter
-	coordinatorIdentity *CoordinatorIdentity
+	coordinatorIdentity atomic.Pointer[CoordinatorIdentity] // set at startup or by first-admin setup
 	bootstrap           bootstrapSlot
 	setupMu             sync.Mutex
 }
@@ -97,7 +98,7 @@ func New(cfg Config) (*Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("coordinator identity: %w", err)
 		}
-		s.coordinatorIdentity = id
+		s.coordinatorIdentity.Store(id)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)

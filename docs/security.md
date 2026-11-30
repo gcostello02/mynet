@@ -43,7 +43,7 @@ A compromised coordinator could publish rogue WireGuard keys for peers or deny s
 
 - A network is initialized once: setup fails once it's complete, or if devices are already enrolled.
 - Setup from the host itself (loopback) is allowed. Setup from elsewhere needs a one-time bootstrap token, which is printed in the coordinator log, valid for 2 hours, cleared after use, and obtainable only over loopback (`mynet admin bootstrap`).
-- Loopback is decided from the socket's remote address, never from `X-Forwarded-For`.
+- Loopback is decided from the socket's remote address, never from `X-Forwarded-For`. A request that carries `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is never treated as loopback, so a reverse proxy on the same host does not make remote clients look local.
 
 ## Admin dashboard
 

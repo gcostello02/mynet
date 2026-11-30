@@ -32,7 +32,7 @@ func TestAdminPasswordChangeSuccessInvalidatesSessions(t *testing.T) {
 		t.Fatalf("change %d %s", rec.Code, rec.Body.String())
 	}
 
-	admin := srv.store.admins[srv.store.adminByUser["adminuser"]]
+	admin, _ := srv.store.adminByUsername("adminuser")
 	if !strings.HasPrefix(admin.PasswordHash, "argon2id$") {
 		t.Fatalf("expected argon2id hash, got prefix %q", admin.PasswordHash[:12])
 	}

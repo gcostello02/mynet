@@ -206,7 +206,52 @@ func (s *Store) Meta() *NetworkMeta {
 }
 
 func (s *Store) AdminCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return len(s.admins)
+}
+
+// addAdmin registers an admin in memory (the caller persists it).
+func (s *Store) addAdmin(rec *AdminRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.admins[rec.ID] = rec
+	s.adminByUser[rec.Username] = rec.ID
+}
+
+// adminByUsername returns a copy of the admin record for username.
+func (s *Store) adminByUsername(username string) (AdminRecord, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	id, ok := s.adminByUser[username]
+	if !ok {
+		return AdminRecord{}, false
+	}
+	a := s.admins[id]
+	if a == nil {
+		return AdminRecord{}, false
+	}
+	return *a, true
+}
+
+// adminByID returns a copy of the admin record for id.
+func (s *Store) adminByID(id string) (AdminRecord, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	a := s.admins[id]
+	if a == nil {
+		return AdminRecord{}, false
+	}
+	return *a, true
+}
+
+// setAdminPasswordHash updates the in-memory password hash for id.
+func (s *Store) setAdminPasswordHash(id, hash string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a := s.admins[id]; a != nil {
+		a.PasswordHash = hash
+	}
 }
 
 func (s *Store) CreateSession(id, initiator, responder, networkID string) *SessionRecord {
