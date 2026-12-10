@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/gcostello02/mynet/internal/config"
@@ -25,6 +26,10 @@ func TestSystemdTemplate(t *testing.T) {
 	exec, ok := ParseSystemdExecStart(unit)
 	if !ok || exec != "/opt/mynet/mynet _daemon" {
 		t.Fatalf("exec start: %q ok=%v", exec, ok)
+	}
+	// ICMP peer ping (mynet ping) needs a raw socket when ping_group_range is disabled.
+	if !strings.Contains(unit, "CAP_NET_RAW") {
+		t.Fatal("unit bounding set must include CAP_NET_RAW")
 	}
 }
 

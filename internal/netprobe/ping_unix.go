@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package netprobe
 
@@ -14,7 +14,15 @@ import (
 
 const icmpReadBuf = 1500
 
-// PingIPv4 sends one ICMP echo to addr and returns RTT (requires CAP_NET_RAW or unprivileged ping).
+// anyID disables echo identifier matching. Unprivileged (SOCK_DGRAM) ICMP
+// sockets on Linux rewrite the identifier to the socket's local port.
+const anyID = -1
+
+// PingIPv4 sends one ICMP echo to addr and returns RTT.
+//
+// It first tries an unprivileged datagram ICMP socket (always available on
+// macOS; on Linux gated by net.ipv4.ping_group_range), then falls back to a
+// raw socket (requires root or CAP_NET_RAW).
 func PingIPv4(addr string, timeout time.Duration) (time.Duration, error) {
 	if timeout <= 0 {
 		timeout = 2 * time.Second
@@ -23,9 +31,21 @@ func PingIPv4(addr string, timeout time.Duration) (time.Duration, error) {
 	if dst == nil || dst.To4() == nil {
 		return 0, fmt.Errorf("invalid ipv4 address")
 	}
-	c, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
-	if err != nil {
-		return 0, err
+
+	var (
+		c      *icmp.PacketConn
+		target net.Addr
+		wantID = os.Getpid() & 0xffff
+	)
+	dgram, dgramErr := icmp.ListenPacket("udp4", "0.0.0.0")
+	if dgramErr == nil {
+		c, target, wantID = dgram, &net.UDPAddr{IP: dst}, anyID
+	} else {
+		raw, rawErr := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
+		if rawErr != nil {
+			return 0, fmt.Errorf("icmp socket unavailable (unprivileged: %v; raw: %w)", dgramErr, rawErr)
+		}
+		c, target = raw, &net.IPAddr{IP: dst}
 	}
 	defer c.Close()
 
@@ -49,7 +69,7 @@ func PingIPv4(addr string, timeout time.Duration) (time.Duration, error) {
 	if err := c.SetDeadline(deadline); err != nil {
 		return 0, err
 	}
-	if _, err := c.WriteTo(b, &net.IPAddr{IP: dst}); err != nil {
+	if _, err := c.WriteTo(b, target); err != nil {
 		return 0, err
 	}
 
@@ -69,13 +89,14 @@ func PingIPv4(addr string, timeout time.Duration) (time.Duration, error) {
 		if n <= 0 {
 			continue
 		}
-		if matchIPv4EchoReply(buf[:n], id, seq) {
+		if matchIPv4EchoReply(buf[:n], wantID, seq) {
 			return time.Since(start), nil
 		}
 	}
 }
 
 // matchIPv4EchoReply reports whether packet is an ICMP echo reply for id/seq.
+// A wantID of anyID skips the identifier check.
 func matchIPv4EchoReply(packet []byte, wantID int, wantSeq int) bool {
 	if len(packet) == 0 {
 		return false
@@ -91,5 +112,5 @@ func matchIPv4EchoReply(packet []byte, wantID int, wantSeq int) bool {
 	if !ok {
 		return false
 	}
-	return echo.ID == wantID && echo.Seq == wantSeq
+	return (wantID == anyID || echo.ID == wantID) && echo.Seq == wantSeq
 }

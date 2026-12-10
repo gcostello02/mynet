@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package netprobe
 
@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// PingIPv4 is only implemented on Linux (staging clients run Linux containers).
+// PingIPv4 is only implemented on Linux and macOS.
 func PingIPv4(addr string, timeout time.Duration) (time.Duration, error) {
 	return 0, fmt.Errorf("icmp ping not supported on this platform")
 }
